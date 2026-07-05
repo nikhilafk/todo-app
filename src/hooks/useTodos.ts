@@ -1,7 +1,61 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { Filter, Priority, Todo } from '../types'
+import { todayStr, toDateStr } from '../utils/date'
 
 const STORAGE_KEY = 'todo-app.todos'
+
+interface LegacyTodo {
+  id?: unknown
+  title?: unknown
+  completed?: unknown
+  priority?: unknown
+  date?: unknown
+  dueDate?: unknown
+  carriedOver?: unknown
+  createdAt?: unknown
+}
+
+// Normalise stored records (including the older { dueDate } shape) into
+// the current date-based Todo shape.
+function normalize(raw: LegacyTodo): Todo | null {
+  if (!raw || typeof raw.id !== 'string' || typeof raw.title !== 'string') {
+    return null
+  }
+  const createdAt =
+    typeof raw.createdAt === 'number' ? raw.createdAt : Date.now()
+  const date =
+    typeof raw.date === 'string' && raw.date
+      ? raw.date
+      : typeof raw.dueDate === 'string' && raw.dueDate
+        ? raw.dueDate
+        : toDateStr(new Date(createdAt))
+  return {
+    id: raw.id,
+    title: raw.title,
+    completed: raw.completed === true,
+    priority: (['low', 'medium', 'high'].includes(raw.priority as string)
+      ? raw.priority
+      : 'medium') as Priority,
+    date,
+    carriedOver: raw.carriedOver === true,
+    createdAt,
+  }
+}
+
+// Roll any unfinished task dated before today forward to today and flag it
+// as carried over. Returns the same array reference if nothing changed.
+function applyRollover(todos: Todo[]): Todo[] {
+  const today = todayStr()
+  let changed = false
+  const next = todos.map((t) => {
+    if (!t.completed && t.date < today) {
+      changed = true
+      return { ...t, date: today, carriedOver: true }
+    }
+    return t
+  })
+  return changed ? next : todos
+}
 
 function loadTodos(): Todo[] {
   if (typeof window === 'undefined') return []
@@ -10,11 +64,10 @@ function loadTodos(): Todo[] {
     if (!raw) return []
     const parsed = JSON.parse(raw)
     if (!Array.isArray(parsed)) return []
-    // Basic shape guard so a corrupt entry can't crash the app.
-    return parsed.filter(
-      (t): t is Todo =>
-        t && typeof t.id === 'string' && typeof t.title === 'string',
-    )
+    const cleaned = parsed
+      .map((t) => normalize(t as LegacyTodo))
+      .filter((t): t is Todo => t !== null)
+    return applyRollover(cleaned)
   } catch {
     return []
   }
@@ -34,8 +87,15 @@ export function useTodos() {
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(todos))
   }, [todos])
 
+  // Re-run rollover when the tab regains focus (e.g. across midnight).
+  useEffect(() => {
+    const onFocus = () => setTodos((prev) => applyRollover(prev))
+    window.addEventListener('focus', onFocus)
+    return () => window.removeEventListener('focus', onFocus)
+  }, [])
+
   const addTodo = useCallback(
-    (title: string, priority: Priority, dueDate: string | null) => {
+    (title: string, priority: Priority, date: string) => {
       const trimmed = title.trim()
       if (!trimmed) return
       setTodos((prev) => [
@@ -44,7 +104,8 @@ export function useTodos() {
           title: trimmed,
           completed: false,
           priority,
-          dueDate,
+          date,
+          carriedOver: false,
           createdAt: Date.now(),
         },
         ...prev,
@@ -53,9 +114,14 @@ export function useTodos() {
     [],
   )
 
-  const updateTodo = useCallback((id: string, patch: Partial<Omit<Todo, 'id'>>) => {
-    setTodos((prev) => prev.map((t) => (t.id === id ? { ...t, ...patch } : t)))
-  }, [])
+  const updateTodo = useCallback(
+    (id: string, patch: Partial<Omit<Todo, 'id'>>) => {
+      setTodos((prev) =>
+        prev.map((t) => (t.id === id ? { ...t, ...patch } : t)),
+      )
+    },
+    [],
+  )
 
   const toggleTodo = useCallback((id: string) => {
     setTodos((prev) =>
@@ -67,11 +133,11 @@ export function useTodos() {
     setTodos((prev) => prev.filter((t) => t.id !== id))
   }, [])
 
-  const clearCompleted = useCallback(() => {
-    setTodos((prev) => prev.filter((t) => !t.completed))
+  // Clear completed tasks for a specific day.
+  const clearCompleted = useCallback((date: string) => {
+    setTodos((prev) => prev.filter((t) => !(t.completed && t.date === date)))
   }, [])
 
-  // Reorder by moving one id to the position of another id.
   const reorderTodos = useCallback((draggedId: string, targetId: string) => {
     setTodos((prev) => {
       if (draggedId === targetId) return prev
@@ -85,22 +151,39 @@ export function useTodos() {
     })
   }, [])
 
-  const counts = useMemo(() => {
-    const total = todos.length
-    const completed = todos.filter((t) => t.completed).length
-    return { total, completed, remaining: total - completed }
+  // Map of date -> { total, remaining } used for calendar indicators.
+  const countsByDate = useMemo(() => {
+    const map = new Map<string, { total: number; remaining: number }>()
+    for (const t of todos) {
+      const entry = map.get(t.date) ?? { total: 0, remaining: 0 }
+      entry.total += 1
+      if (!t.completed) entry.remaining += 1
+      map.set(t.date, entry)
+    }
+    return map
   }, [todos])
 
-  const filterTodos = useCallback(
-    (filter: Filter) => {
+  const todosForDate = useCallback(
+    (date: string, filter: Filter) => {
+      const forDay = todos.filter((t) => t.date === date)
       switch (filter) {
         case 'active':
-          return todos.filter((t) => !t.completed)
+          return forDay.filter((t) => !t.completed)
         case 'completed':
-          return todos.filter((t) => t.completed)
+          return forDay.filter((t) => t.completed)
         default:
-          return todos
+          return forDay
       }
+    },
+    [todos],
+  )
+
+  const countsForDate = useCallback(
+    (date: string) => {
+      const forDay = todos.filter((t) => t.date === date)
+      const total = forDay.length
+      const completed = forDay.filter((t) => t.completed).length
+      return { total, completed, remaining: total - completed }
     },
     [todos],
   )
@@ -113,7 +196,8 @@ export function useTodos() {
     deleteTodo,
     clearCompleted,
     reorderTodos,
-    counts,
-    filterTodos,
+    countsByDate,
+    todosForDate,
+    countsForDate,
   }
 }

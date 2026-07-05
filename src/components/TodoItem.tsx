@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import {
+  ArrowRightCircle,
   Calendar,
   Check,
   GripVertical,
@@ -24,21 +25,6 @@ interface TodoItemProps {
 
 const PRIORITIES: Priority[] = ['low', 'medium', 'high']
 
-function formatDate(iso: string): string {
-  const d = new Date(iso + 'T00:00:00')
-  return d.toLocaleDateString(undefined, {
-    month: 'short',
-    day: 'numeric',
-    year: d.getFullYear() === new Date().getFullYear() ? undefined : 'numeric',
-  })
-}
-
-function isOverdue(iso: string): boolean {
-  const today = new Date()
-  today.setHours(0, 0, 0, 0)
-  return new Date(iso + 'T00:00:00') < today
-}
-
 export function TodoItem({
   todo,
   onToggle,
@@ -49,7 +35,7 @@ export function TodoItem({
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState(todo.title)
   const [draftPriority, setDraftPriority] = useState<Priority>(todo.priority)
-  const [draftDate, setDraftDate] = useState(todo.dueDate ?? '')
+  const [draftDate, setDraftDate] = useState(todo.date)
   const [dragOver, setDragOver] = useState(false)
   const inputRef = useRef<HTMLInputElement>(null)
 
@@ -60,16 +46,19 @@ export function TodoItem({
   const startEdit = () => {
     setDraft(todo.title)
     setDraftPriority(todo.priority)
-    setDraftDate(todo.dueDate ?? '')
+    setDraftDate(todo.date)
     setEditing(true)
   }
 
   const saveEdit = () => {
     if (!draft.trim()) return
+    const dateChanged = draftDate !== todo.date
     onUpdate(todo.id, {
       title: draft.trim(),
       priority: draftPriority,
-      dueDate: draftDate || null,
+      date: draftDate || todo.date,
+      // A deliberate reschedule clears the carried-over flag.
+      carriedOver: dateChanged ? false : todo.carriedOver,
     })
     setEditing(false)
   }
@@ -81,7 +70,7 @@ export function TodoItem({
     if (e.key === 'Escape') cancelEdit()
   }
 
-  const overdue = todo.dueDate && !todo.completed && isOverdue(todo.dueDate)
+  const carried = todo.carriedOver && !todo.completed
 
   if (editing) {
     return (
@@ -109,6 +98,7 @@ export function TodoItem({
             type="date"
             value={draftDate}
             onChange={(e) => setDraftDate(e.target.value)}
+            title="Move to another day"
             className="rounded-lg border border-slate-200 bg-transparent px-2 py-1 text-sm text-slate-700 focus:outline-none dark:border-slate-600 dark:text-slate-200 dark:[color-scheme:dark]"
           />
           <div className="ml-auto flex items-center gap-2">
@@ -154,7 +144,9 @@ export function TodoItem({
       className={`group relative flex items-center gap-3 overflow-hidden rounded-2xl border bg-white p-4 shadow-sm transition-all duration-200 hover:shadow-md dark:bg-slate-800 ${
         dragOver
           ? 'border-indigo-400 ring-2 ring-indigo-400/40'
-          : 'border-slate-200 dark:border-slate-700'
+          : carried
+            ? 'border-rose-300 dark:border-rose-500/40'
+            : 'border-slate-200 dark:border-slate-700'
       } ${todo.completed ? 'opacity-70' : ''}`}
     >
       <span
@@ -201,23 +193,25 @@ export function TodoItem({
           >
             {PRIORITY_LABEL[todo.priority]}
           </span>
-          {todo.dueDate && (
-            <span
-              className={`inline-flex items-center gap-1 text-xs font-medium ${
-                overdue
-                  ? 'text-rose-600 dark:text-rose-400'
-                  : 'text-slate-400 dark:text-slate-500'
-              }`}
-            >
-              <Calendar className="h-3 w-3" />
-              {formatDate(todo.dueDate)}
-              {overdue && ' · overdue'}
+          {carried && (
+            <span className="inline-flex items-center gap-1 rounded-full bg-rose-100 px-2 py-0.5 text-xs font-semibold text-rose-700 ring-1 ring-inset ring-rose-600/20 dark:bg-rose-500/15 dark:text-rose-300 dark:ring-rose-400/30">
+              <ArrowRightCircle className="h-3 w-3" />
+              Carried over
             </span>
           )}
         </div>
       </div>
 
       <div className="flex items-center gap-1 opacity-100 transition-opacity focus-within:opacity-100 sm:opacity-0 sm:group-hover:opacity-100">
+        <button
+          type="button"
+          onClick={() => onUpdate(todo.id, { date: draftDateTomorrow(todo.date), carriedOver: false })}
+          aria-label="Move to next day"
+          title="Move to next day"
+          className="grid h-8 w-8 place-items-center rounded-lg text-slate-400 transition-colors hover:bg-slate-100 hover:text-indigo-600 dark:hover:bg-slate-700 dark:hover:text-indigo-400"
+        >
+          <Calendar className="h-4 w-4" />
+        </button>
         <button
           type="button"
           onClick={startEdit}
@@ -237,4 +231,14 @@ export function TodoItem({
       </div>
     </li>
   )
+}
+
+// Small helper kept local so the item can offer a one-click "push to tomorrow".
+function draftDateTomorrow(date: string): string {
+  const [y, m, d] = date.split('-').map(Number)
+  const next = new Date(y, m - 1, d + 1)
+  const yy = next.getFullYear()
+  const mm = String(next.getMonth() + 1).padStart(2, '0')
+  const dd = String(next.getDate()).padStart(2, '0')
+  return `${yy}-${mm}-${dd}`
 }

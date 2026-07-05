@@ -7,7 +7,8 @@ export interface Todo {
   title: string
   completed: boolean
   priority: Priority
-  dueDate: string | null // ISO date string (yyyy-mm-dd) or null
+  date: string // ISO local date (yyyy-mm-dd) — the day the task is planned for
+  carriedOver: boolean // true once an unfinished task has rolled to a later day
   createdAt: number
 }
 

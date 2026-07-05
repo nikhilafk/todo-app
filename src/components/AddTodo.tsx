@@ -1,26 +1,25 @@
 import { useState } from 'react'
-import { Calendar, Flag, Plus } from 'lucide-react'
+import { Flag, Plus } from 'lucide-react'
 import type { Priority } from '../types'
 import { PRIORITY_LABEL } from '../types'
 
 interface AddTodoProps {
-  onAdd: (title: string, priority: Priority, dueDate: string | null) => void
+  selectedDate: string
+  onAdd: (title: string, priority: Priority, date: string) => void
 }
 
 const PRIORITIES: Priority[] = ['low', 'medium', 'high']
 
-export function AddTodo({ onAdd }: AddTodoProps) {
+export function AddTodo({ selectedDate, onAdd }: AddTodoProps) {
   const [title, setTitle] = useState('')
   const [priority, setPriority] = useState<Priority>('medium')
-  const [dueDate, setDueDate] = useState('')
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
     if (!title.trim()) return
-    onAdd(title, priority, dueDate || null)
+    onAdd(title, priority, selectedDate)
     setTitle('')
     setPriority('medium')
-    setDueDate('')
   }
 
   return (
@@ -33,7 +32,7 @@ export function AddTodo({ onAdd }: AddTodoProps) {
           type="text"
           value={title}
           onChange={(e) => setTitle(e.target.value)}
-          placeholder="What needs to be done?"
+          placeholder="Add a task for this day…"
           className="min-w-0 flex-1 bg-transparent text-slate-900 placeholder:text-slate-400 focus:outline-none dark:text-white dark:placeholder:text-slate-500"
         />
         <button
@@ -46,7 +45,7 @@ export function AddTodo({ onAdd }: AddTodoProps) {
         </button>
       </div>
 
-      <div className="mt-3 flex flex-wrap items-center gap-3 border-t border-slate-100 pt-3 dark:border-slate-700/60">
+      <div className="mt-3 flex items-center gap-3 border-t border-slate-100 pt-3 dark:border-slate-700/60">
         <label className="flex items-center gap-1.5 text-sm text-slate-500 dark:text-slate-400">
           <Flag className="h-4 w-4" />
           <select
@@ -60,16 +59,6 @@ export function AddTodo({ onAdd }: AddTodoProps) {
               </option>
             ))}
           </select>
-        </label>
-
-        <label className="flex items-center gap-1.5 text-sm text-slate-500 dark:text-slate-400">
-          <Calendar className="h-4 w-4" />
-          <input
-            type="date"
-            value={dueDate}
-            onChange={(e) => setDueDate(e.target.value)}
-            className="cursor-pointer rounded-lg border border-slate-200 bg-transparent px-2 py-1 text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-400 dark:border-slate-600 dark:text-slate-200 dark:[color-scheme:dark]"
-          />
         </label>
       </div>
     </form>
