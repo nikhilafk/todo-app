@@ -3,6 +3,7 @@ import { AddTodo } from './components/AddTodo'
 import { Calendar } from './components/Calendar'
 import { Filters } from './components/Filters'
 import { Header } from './components/Header'
+import { SyncBar } from './components/SyncBar'
 import { TodoList } from './components/TodoList'
 import { useTheme } from './hooks/useTheme'
 import { useTodos } from './hooks/useTodos'
@@ -27,6 +28,10 @@ export default function App() {
     countsByDate,
     todosForDate,
     countsForDate,
+    syncCode,
+    syncStatus,
+    connectSync,
+    disconnectSync,
   } = useTodos()
 
   const [selectedDate, setSelectedDate] = useState<string>(todayStr())
@@ -39,6 +44,13 @@ export default function App() {
     <div className="min-h-screen bg-gradient-to-b from-slate-50 to-slate-100 transition-colors dark:from-slate-950 dark:to-slate-900">
       <div className="mx-auto flex min-h-screen w-full max-w-5xl flex-col gap-6 px-4 py-8 sm:py-12">
         <Header theme={theme} onToggleTheme={toggleTheme} />
+
+        <SyncBar
+          syncCode={syncCode}
+          syncStatus={syncStatus}
+          onConnect={connectSync}
+          onDisconnect={disconnectSync}
+        />
 
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
           {/* Calendar */}
